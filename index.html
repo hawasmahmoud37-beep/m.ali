@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>وَرَق | نظام إدارة مكتبة بيع الكتب (RDBMS)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Cairo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Sticky Top Navigation Shell (No Sidebar) -->
+  <header class="top-nav-shell">
+    <div class="top-nav-inner">
+      <div class="brand-cluster">
+        <div class="logo-emblem" aria-hidden="true">و</div>
+        <div>
+          <div class="brand-name">وَرَق <span class="brand-tag">WARAQ.DB</span></div>
+          <div class="brand-caption">منظومة إدارة مكتبة الكتب · 3NF</div>
+        </div>
+      </div>
+
+      <nav class="top-tabs" id="topTabs" aria-label="التنقل الرئيسي">
+        <button class="top-tab active" data-view="home">الرئيسية</button>
+        <button class="top-tab" data-view="catalog">كتالوج الكتب</button>
+        <button class="top-tab" data-view="pos">الكاشير والفواتير</button>
+        <button class="top-tab" data-view="partners">دور النشر والعملاء</button>
+        <button class="top-tab" data-view="studio">استوديو الداتابيز</button>
+      </nav>
+
+      <div class="top-controls">
+        <button class="icon-pill" id="searchTrigger" title="بحث شامل (Ctrl+K)">
+          <span>بحث</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+        <button class="icon-pill" id="themeToggle" title="تبديل المظهر">◐</button>
+        <button class="icon-pill" id="resetDbBtn" title="استعادة البيانات الافتراضية">↺</button>
+        <button class="cta-pill" id="goPosBtn">+ بيع سريع</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Canvas -->
+  <main class="page-canvas">
+    <section id="view-home" class="view active"></section>
+    <section id="view-catalog" class="view"></section>
+    <section id="view-pos" class="view"></section>
+    <section id="view-partners" class="view"></section>
+    <section id="view-studio" class="view"></section>
+  </main>
+
+  <!-- Footer Status Bar -->
+  <footer class="bottom-bar">
+    <div class="bottom-bar-inner">
+      <div class="status-live">
+        <span class="pulse-dot"></span>
+        <span>Relational Engine Active · 7 Tables (3NF) · Constraints Enforced</span>
+      </div>
+      <div class="mono" style="font-size:11.5px;color:var(--muted)">
+        Shortcut: Alt+1..5 للتنقل · Ctrl+K للبحث
+      </div>
+    </div>
+  </footer>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Modal -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="modalTitle">عنوان</h3>
+        <button class="modal-close" id="modalClose" aria-label="إغلاق">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Quick Search Overlay -->
+  <div id="cmdBackdrop" class="modal-backdrop hidden">
+    <div class="cmd-card">
+      <input type="text" id="cmdInput" class="cmd-input" placeholder="ابحث عن كتاب، مؤلف، دار نشر، عميل، أو شاشة..." />
+      <div id="cmdResults" class="cmd-results"></div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
