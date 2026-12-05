@@ -9,6 +9,7 @@ const THEME_KEY = "waraq_os_theme_v1";
 const state = {
   db: null,
   audit: [],
+  useRemoteApi: false,
   currentView: "home",
   catalogMode: "cards", // "cards" | "table"
   partnersTab: "publishers", // "publishers" | "customers" | "employees"
@@ -22,6 +23,35 @@ const state = {
     custQuery: ""
   }
 };
+
+// ---------------- Backend API Bridge (Real SQLite + Local Fallback) ----------------
+async function apiRequest(url, options = {}) {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
+    ...options
+  });
+  const json = await res.json();
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || `HTTP ${res.status}`);
+  }
+  return json;
+}
+
+async function syncFromServer() {
+  const res = await apiRequest("/api/bootstrap");
+  state.useRemoteApi = true;
+  state.db = res.data;
+  state.audit = res.audit || [];
+  const label = document.getElementById("engineStatusText");
+  if (label) label.textContent = "SQLite Real DB Connected · data/waraq.db · 3NF";
+}
+
+async function refreshData() {
+  if (state.useRemoteApi) {
+    await syncFromServer();
+  }
+  renderCurrentView();
+}
 
 // ---------------- Seed Relational Database (3NF) ----------------
 function getSeedDb() {
@@ -550,13 +580,17 @@ function renderHome() {
   `;
 }
 
-function quickRestock(bookId) {
+async function quickRestock(bookId) {
   try {
     const b = state.db.books.find(x => x.book_id === bookId);
     if (!b) return;
-    dbEngine.updateBook(bookId, { stock_qty: b.stock_qty + 10 });
+    if (state.useRemoteApi) {
+      await apiRequest(`/api/books/${bookId}`, { method: "PUT", body: JSON.stringify({ stock_qty: b.stock_qty + 10 }) });
+    } else {
+      dbEngine.updateBook(bookId, { stock_qty: b.stock_qty + 10 });
+    }
     toast(`تم توريد +10 نسخ لـ "${b.title}"`);
-    renderCurrentView();
+    await refreshData();
   } catch (err) { toast(err.message, true); }
 }
 
@@ -691,19 +725,29 @@ function openBookModal(bookId = null) {
       </div>
     </form>
   `);
-  document.getElementById("bookForm").addEventListener("submit", e => {
+  document.getElementById("bookForm").addEventListener("submit", async e => {
     e.preventDefault();
     const payload = Object.fromEntries(new FormData(e.target).entries());
     try {
-      if (book) { dbEngine.updateBook(book.book_id, payload); toast("تم تحديث بيانات الكتاب"); }
-      else { dbEngine.createBook(payload); toast("تمت إضافة الكتاب بنجاح"); }
-      closeModal(); renderCurrentView();
+      if (state.useRemoteApi) {
+        if (book) { await apiRequest(`/api/books/${book.book_id}`, { method: "PUT", body: JSON.stringify(payload) }); toast("تم تحديث بيانات الكتاب في SQLite"); }
+        else { await apiRequest("/api/books", { method: "POST", body: JSON.stringify(payload) }); toast("تم حفظ الكتاب في قاعدة البيانات"); }
+      } else {
+        if (book) { dbEngine.updateBook(book.book_id, payload); toast("تم تحديث بيانات الكتاب"); }
+        else { dbEngine.createBook(payload); toast("تمت إضافة الكتاب بنجاح"); }
+      }
+      closeModal(); await refreshData();
     } catch (err) { toast(err.message, true); }
   });
 }
 
-function handleDeleteBook(id) {
-  try { dbEngine.deleteBook(id); toast("تم حذف الكتاب"); renderCurrentView(); }
+async function handleDeleteBook(id) {
+  try {
+    if (state.useRemoteApi) await apiRequest(`/api/books/${id}`, { method: "DELETE" });
+    else dbEngine.deleteBook(id);
+    toast("تم حذف الكتاب");
+    await refreshData();
+  }
   catch (err) { toast(err.message, true); }
 }
 
@@ -867,18 +911,21 @@ function stepCart(bookId, delta) {
   renderPos();
 }
 
-function checkoutInvoice() {
+async function checkoutInvoice() {
   try {
-    const inv = dbEngine.createInvoice({
+    const body = {
       customer_id: document.getElementById("posCustomer").value || null,
       employee_id: document.getElementById("posEmployee").value,
       discount_percent: document.getElementById("posDiscount").value,
       payment_method: document.getElementById("posPayment").value,
       items: state.posCart
-    });
+    };
+    const inv = state.useRemoteApi
+      ? (await apiRequest("/api/invoices", { method: "POST", body: JSON.stringify(body) })).data
+      : dbEngine.createInvoice(body);
     state.posCart = [];
-    toast(`تم إصدار الفاتورة ${inv.invoice_number} بنجاح`);
-    renderPos();
+    toast(`تم تسجيل الفاتورة ${inv.invoice_number} في قاعدة البيانات بنجاح`);
+    await refreshData();
   } catch (err) { toast(err.message, true); }
 }
 
@@ -913,8 +960,13 @@ function viewInvoiceReceipt(invoiceId) {
   `);
 }
 
-function handleDeleteInvoice(id) {
-  try { dbEngine.deleteInvoice(id); toast("تم حذف الفاتورة وإرجاع الكتب للمخزون"); renderCurrentView(); }
+async function handleDeleteInvoice(id) {
+  try {
+    if (state.useRemoteApi) await apiRequest(`/api/invoices/${id}`, { method: "DELETE" });
+    else dbEngine.deleteInvoice(id);
+    toast("تم حذف الفاتورة وإرجاع الكتب للمخزون");
+    await refreshData();
+  }
   catch (err) { toast(err.message, true); }
 }
 
@@ -1045,19 +1097,28 @@ function openPublisherModal(pubId = null) {
       </div>
     </form>
   `);
-  document.getElementById("pubForm").addEventListener("submit", e => {
+  document.getElementById("pubForm").addEventListener("submit", async e => {
     e.preventDefault();
     const payload = Object.fromEntries(new FormData(e.target).entries());
     try {
-      if (pub) { dbEngine.updatePublisher(pub.publisher_id, payload); toast("تم التحديث"); }
-      else { dbEngine.createPublisher(payload); toast("تمت الإضافة"); }
-      closeModal(); renderCurrentView();
+      if (state.useRemoteApi) {
+        if (pub) { await apiRequest(`/api/publishers/${pub.publisher_id}`, { method: "PUT", body: JSON.stringify(payload) }); toast("تم التحديث في SQLite"); }
+        else { await apiRequest("/api/publishers", { method: "POST", body: JSON.stringify(payload) }); toast("تمت الإضافة في SQLite"); }
+      } else {
+        if (pub) { dbEngine.updatePublisher(pub.publisher_id, payload); toast("تم التحديث"); }
+        else { dbEngine.createPublisher(payload); toast("تمت الإضافة"); }
+      }
+      closeModal(); await refreshData();
     } catch (err) { toast(err.message, true); }
   });
 }
 
-function handleDeletePublisher(id) {
-  try { dbEngine.deletePublisher(id); toast("تم الحذف"); renderCurrentView(); }
+async function handleDeletePublisher(id) {
+  try {
+    if (state.useRemoteApi) await apiRequest(`/api/publishers/${id}`, { method: "DELETE" });
+    else dbEngine.deletePublisher(id);
+    toast("تم الحذف"); await refreshData();
+  }
   catch (err) { toast(err.message, true); }
 }
 
@@ -1078,19 +1139,28 @@ function openCustomerModal(custId = null) {
       </div>
     </form>
   `);
-  document.getElementById("custForm").addEventListener("submit", e => {
+  document.getElementById("custForm").addEventListener("submit", async e => {
     e.preventDefault();
     const payload = Object.fromEntries(new FormData(e.target).entries());
     try {
-      if (cust) { dbEngine.updateCustomer(cust.customer_id, payload); toast("تم التحديث"); }
-      else { dbEngine.createCustomer(payload); toast("تمت الإضافة"); }
-      closeModal(); renderCurrentView();
+      if (state.useRemoteApi) {
+        if (cust) { await apiRequest(`/api/customers/${cust.customer_id}`, { method: "PUT", body: JSON.stringify(payload) }); toast("تم التحديث في SQLite"); }
+        else { await apiRequest("/api/customers", { method: "POST", body: JSON.stringify(payload) }); toast("تمت الإضافة في SQLite"); }
+      } else {
+        if (cust) { dbEngine.updateCustomer(cust.customer_id, payload); toast("تم التحديث"); }
+        else { dbEngine.createCustomer(payload); toast("تمت الإضافة"); }
+      }
+      closeModal(); await refreshData();
     } catch (err) { toast(err.message, true); }
   });
 }
 
-function handleDeleteCustomer(id) {
-  try { dbEngine.deleteCustomer(id); toast("تم حذف العميل (مع الإبقاء على فواتيره)"); renderCurrentView(); }
+async function handleDeleteCustomer(id) {
+  try {
+    if (state.useRemoteApi) await apiRequest(`/api/customers/${id}`, { method: "DELETE" });
+    else dbEngine.deleteCustomer(id);
+    toast("تم حذف العميل (مع الإبقاء على فواتيره)"); await refreshData();
+  }
   catch (err) { toast(err.message, true); }
 }
 
@@ -1218,11 +1288,13 @@ function renderStudio() {
 }
 
 function runPresetSql(q) { document.getElementById("sqlInput").value = q; executeSql(); }
-function executeSql() {
+async function executeSql() {
   const q = document.getElementById("sqlInput").value;
   const out = document.getElementById("sqlOutput");
   try {
-    const res = dbEngine.runSql(q);
+    const res = state.useRemoteApi
+      ? await apiRequest("/api/sql", { method: "POST", body: JSON.stringify({ query: q }) })
+      : dbEngine.runSql(q);
     if (!res.rows.length) { out.innerHTML = `<p class="mono">0 rows returned.</p>`; return; }
     out.innerHTML = `
       <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm)">
@@ -1269,19 +1341,32 @@ function toggleTheme() {
   document.documentElement.setAttribute("data-theme", next);
   localStorage.setItem(THEME_KEY, next);
 }
-function resetDatabase() {
-  localStorage.removeItem(LOCAL_DB_KEY);
-  localStorage.removeItem(LOCAL_AUDIT_KEY);
-  state.db = loadDb(); state.audit = []; state.posCart = [];
-  toast("تمت استعادة البيانات الافتراضية للمكتبة");
-  renderCurrentView();
+async function resetDatabase() {
+  try {
+    if (state.useRemoteApi) {
+      await apiRequest("/api/reset", { method: "POST" });
+      await syncFromServer();
+    } else {
+      localStorage.removeItem(LOCAL_DB_KEY);
+      localStorage.removeItem(LOCAL_AUDIT_KEY);
+      state.db = loadDb(); state.audit = [];
+    }
+    state.posCart = [];
+    toast("تمت استعادة البيانات الافتراضية للمكتبة");
+    renderCurrentView();
+  } catch (err) { toast(err.message, true); }
 }
 
 // ---------------- Bootstrap ----------------
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   initTheme();
-  state.db = loadDb();
-  state.audit = loadAudit();
+  try {
+    await syncFromServer();
+  } catch {
+    state.useRemoteApi = false;
+    state.db = loadDb();
+    state.audit = loadAudit();
+  }
 
   document.querySelectorAll(".top-tab").forEach(btn => btn.addEventListener("click", () => switchView(btn.dataset.view)));
   document.getElementById("themeToggle").addEventListener("click", toggleTheme);
